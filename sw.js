@@ -1,6 +1,6 @@
 // 有網路就拿最新版並更新快取，沒網路才用快取，避免使用者卡在舊版。
-const CACHE = 'knit-chart-v3';
-const FILES = ['./', 'index.html', 'styles.css', 'chart-core.js', 'voice.js', 'app.js', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'knit-chart-v4';
+const FILES = ['./', 'index.html', 'styles.css', 'chart-core.js', 'project-core.js', 'photo-core.js', 'voice.js', 'app.js', 'extras.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });

@@ -26,6 +26,8 @@
             maxFloat: 5,
             edge: 0,                          // 兩側合計的邊針，只用於片織
             progress: 0,
+            project: null,                    // 成品設定，見 project-core.js
+            note: '',
             ...rest
         };
     }
@@ -43,7 +45,16 @@
             || !cells.every(row => Array.isArray(row) && row.length === width
                 && row.every(v => Number.isInteger(v) && v >= 0 && v < palette.length))) fail('格子內容有誤');
         const number = (v, fallback, low, high) => Number.isFinite(v) ? clamp(v, low, high) : fallback;
+        const p = data.project;
+        const project = p && typeof p.type === 'string' ? {
+            type: p.type.slice(0, 20),
+            around: number(p.around, 50, 5, 300), height: number(p.height, 20, 2, 200),
+            rib: number(p.rib, 2, 0, 50), ease: number(p.ease, 0, 0, 40),
+            main: Math.round(number(p.main, 0, 0, palette.length - 1)), repeatY: Math.round(number(p.repeatY, 0, 0, 50))
+        } : null;
         return createChart({
+            ...(typeof data.id === 'string' && /^[\w-]{1,40}$/.test(data.id) ? { id: data.id } : {}),
+            project, note: String(data.note || '').slice(0, 5000),
             width, height,
             cells: cells.map(row => [...row]),
             palette: palette.map((c, i) => ({ hex: c.hex.toLowerCase(), name: String(c.name || `色 ${i + 1}`).slice(0, 20) })),
@@ -97,6 +108,7 @@
     function removeColor(chart, index) {
         return {
             ...chart,
+            project: chart.project && { ...chart.project, main: chart.project.main === index ? 0 : chart.project.main - (chart.project.main > index) },
             palette: chart.palette.filter((_, i) => i !== index),
             cells: chart.cells.map(row => row.map(v => v === index ? 0 : v > index ? v - 1 : v))
         };
@@ -435,18 +447,25 @@
         }));
     }
 
+    /** 照練習難度排：渡線短、每排變化少的在前。 */
     const motifs = [
-        { name: '八瓣星', cells: star() },
-        { name: '小點', cells: fromText(['....', '.1..', '....', '...1']) },
-        { name: '菱格', cells: fromText(['...1....', '..1.1...', '.1...1..', '1..1..1.', '.1...1..', '..1.1...', '...1....', '.......1']) },
-        { name: '山形', cells: fromText(['1.....', '11...1', '.11.11', '..111.', '...1..', '2.....', '22...2', '.22.22', '..222.', '...2..']) },
-        { name: '愛心', cells: fromText(['..........', '..11.11...', '.1111111..', '.1111111..', '..11111...', '...111....', '....1....1', '..........']) },
-        { name: '方塊', cells: fromText(['22..', '22..', '..11', '..11']) }
+        { name: '方塊', level: '入門', cells: fromText(['22..', '22..', '..11', '..11']) },
+        { name: '小點', level: '入門', cells: fromText(['....', '.1..', '....', '...1']) },
+        { name: '直條', level: '入門', cells: fromText(['.1.1', '.1.1', '1.1.', '1.1.']) },
+        { name: '階梯', level: '入門', cells: fromText(['11....', '.11...', '..11..', '...11.', '....11', '1....1']) },
+        { name: '山形', level: '入門', cells: fromText(['1.....', '11...1', '.11.11', '..111.', '...1..', '2.....', '22...2', '.22.22', '..222.', '...2..']) },
+        { name: '菱格', level: '中等', cells: fromText(['...1....', '..1.1...', '.1...1..', '1..1..1.', '.1...1..', '..1.1...', '...1....', '.......1']) },
+        { name: '千鳥格', level: '中等', cells: fromText(['1...', '111.', '.111', '.1..']) },
+        { name: '波浪', level: '中等', cells: fromText(['11......', '.11....1', '..11..11', '...1111.', '....11..', '........']) },
+        { name: '小花', level: '中等', cells: fromText(['..1.....', '.1.1....', '..1.....', '......2.', '.....2.2', '......2.']) },
+        { name: '愛心', level: '中等', cells: fromText(['..........', '..11.11...', '.1111111..', '.1111111..', '..11111...', '...111....', '....1....1', '..........']) },
+        { name: '小樹', level: '挑戰', cells: fromText(['...1....1.', '..111...1.', '.11111....', '..111...1.', '.11111....', '1111111.1.', '...1....1.', '.1....1...']) },
+        { name: '八瓣星', level: '挑戰', cells: star() }
     ];
 
     return {
         MAX_WIDTH, MAX_HEIGHT, MAX_COLORS, createChart, parseChart, resize, floodFill, shift, mirror, flip, removeColor,
         wraps, catchPoints, rowFloats, inspect, isWrongSide, rowInstruction, writtenInstructions, spokenRow, parseCommand,
-        edgeOf, measure, castOnOptions, yarnEstimate, rowsForImage, imageToChart, motifs
+        hexToLab, rgbToLab, edgeOf, measure, castOnOptions, yarnEstimate, rowsForImage, imageToChart, motifs
     };
 });

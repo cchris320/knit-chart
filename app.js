@@ -1,13 +1,16 @@
 'use strict';
 const Core = window.ChartCore;
 const $ = id => document.getElementById(id);
-const STORE = 'knitChart.current.v1';
+const Project = window.ProjectCore;
+const STORE = 'knitChart.current.v1';           // 目前這張的 id（舊版存的是整張圖）
+const ITEM = 'knitChart.item.';
 const SYMBOLS = ['', '×', '●', '／', '○', '▲', '＋', '■'];
 const NEW_COLORS = ['#23344a', '#d9a441', '#4f7a5b', '#7a4b6d', '#8c8f94', '#c96f4a'];
 const FONT = '"Segoe UI", "Microsoft JhengHei", sans-serif';
 
 let chart = null;
 let report = null;
+let plan = null;             // 有選成品時的逐圈計畫
 let tab = 'design';
 let tool = 'paint';
 let color = 1;
@@ -37,10 +40,8 @@ function edit(change) {
 
 function timeTravel(from, to) {
     if (!from.length || stroke) return;
-    // 換整張圖的那一步還會改名稱、重複次數等，復原時要換回同一組欄位
-    const entry = JSON.parse(from.pop());
-    to.push(JSON.stringify(Object.fromEntries(Object.keys(entry).map(key => [key, chart[key]]))));
-    chart = { ...chart, ...entry };
+    to.push(snapshot());
+    chart = { ...chart, ...JSON.parse(from.pop()) };
     refresh();
 }
 
@@ -49,8 +50,11 @@ function setOption(change) {
     refresh();
 }
 
-function loadChart(next, { keepName = false } = {}) {
-    chart = keepName && chart ? { ...next, name: chart.name } : next;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/** 沒有 id 的一律當成新的一張，不會蓋掉既有的。 */
+function loadChart(next) {
+    chart = { ...next, id: next.id || newId() };
     undoStack = [];
     redoStack = [];
     color = Math.min(1, chart.palette.length - 1);
@@ -62,6 +66,12 @@ function loadChart(next, { keepName = false } = {}) {
 function refresh() {
     color = Math.min(color, chart.palette.length - 1);
     cursor = { row: Math.min(cursor.row, chart.height - 1), col: Math.min(cursor.col, chart.width - 1) };
+    plan = Project.build(chart);
+    if (plan) {
+        chart.mode = plan.flat ? 'flat' : 'round';
+        chart.edge = plan.edge;
+        chart.repeats = { x: plan.repeatX, y: plan.repeatY };
+    }
     chart.progress = Math.min(chart.progress, totalRows());
     report = Core.inspect(chart);
     persist();
@@ -70,7 +80,8 @@ function refresh() {
 
 function persist() {
     try {
-        localStorage.setItem(STORE, JSON.stringify(chart));
+        localStorage.setItem(ITEM + chart.id, JSON.stringify({ updated: Date.now(), chart }));
+        localStorage.setItem(STORE, chart.id);
     } catch {
         if (!saveWarned) notify('瀏覽器不允許自動保存，離開前請按「存檔」。');
         saveWarned = true;
@@ -85,7 +96,8 @@ function notify(text, lasting = true) {
 }
 
 const unit = () => chart.mode === 'round' ? '圈' : '排';
-const totalRows = () => chart.height * chart.repeats.y;
+const chartRows = () => chart.height * chart.repeats.y;
+const totalRows = () => plan ? plan.steps.length : chartRows();
 
 /* ---------- 織圖繪製 ---------- */
 
@@ -222,8 +234,8 @@ function render() {
     document.body.dataset.tab = tab;
     if (document.activeElement !== $('name')) $('name').value = chart.name;
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
-    for (const id of ['design', 'plan', 'knit']) $(`view-${id}`).hidden = id !== tab;
-    ({ design: renderDesign, plan: renderPlan, knit: renderKnit })[tab]();
+    for (const id of ['design', 'plan', 'make', 'knit', 'tools']) $(`view-${id}`).hidden = id !== tab;
+    ({ design: renderDesign, plan: renderPlan, make: renderMake, knit: renderKnit, tools: renderTools })[tab]();
 }
 
 function renderCanvas() {
@@ -297,6 +309,15 @@ function renderPlan() {
     setValue('repeat-x', chart.repeats.x);
     setValue('repeat-y', chart.repeats.y);
     renderReport();
+    setValue('note', chart.note);
+    $('size-by-project').hidden = !plan;
+    $('size-by-hand').hidden = Boolean(plan);
+    $('mode').disabled = Boolean(plan);
+    if (plan) {
+        setValue('gauge-stitches-2', chart.gauge.stitches);
+        setValue('gauge-rows-2', chart.gauge.rows);
+        $('project-size').textContent = `${plan.type.name}：起 ${plan.castOn} 針，花樣橫向 ${plan.repeatX} 組，完成約 ${plan.size.around.toFixed(1)} × ${plan.size.height.toFixed(1)} 公分。`;
+    }
 
     const options = Core.castOnOptions(Number($('target').value) || 0, chart.gauge.stitches, chart.width, Core.edgeOf(chart));
     $('cast-on').replaceChildren(...(options.length ? options.map(o => {
@@ -312,10 +333,12 @@ function renderPlan() {
 
     const grams = Number($('swatch-grams').value), stitches = Number($('swatch-stitches').value);
     if (grams > 0 && stitches > 0) {
-        const yarn = Core.yarnEstimate(chart, grams, stitches, Math.max(0, Number($('spare').value) || 0));
+        const spare = Math.max(0, Number($('spare').value) || 0);
+        const yarn = plan ? Project.colorCounts(chart, plan).map(n => n * grams / stitches * (1 + spare / 100))
+            : Core.yarnEstimate(chart, grams, stitches, spare);
         $('yarn').replaceChildren(element('table', {}, element('tbody', {}, ...yarn.map((v, i) =>
             element('tr', {}, element('td', {}, chip(i), chart.palette[i].name), element('td', { textContent: `約 ${Math.ceil(v)} 克` }))))),
-            element('p', { className: 'muted', textContent: '只算花樣部分，不含邊針、羅紋和收尾。用得少的顏色實際會比估計多一些，因為它的渡線比例較高。' }));
+            element('p', { className: 'muted', textContent: `${plan ? `整件${plan.type.name}的估計。` : '只算花樣部分，不含邊針、羅紋和收尾。'}用得少的顏色實際會比估計多一些，因為它的渡線比例較高。` }));
     } else {
         $('yarn').replaceChildren();
     }
@@ -356,31 +379,45 @@ function renderReport() {
 function renderKnit() {
     const done = chart.progress >= totalRows();
     const number = Math.min(chart.progress + 1, totalRows());
-    const { row, wrongSide, order, runs, before, after } = Core.rowInstruction(chart, number);
-    $('knit-row').textContent = done ? '全部織完了' : `第 ${number} ${unit()}`;
+    const current = done ? null : plan?.steps[number - 1];
+    const chartNumber = plan ? current?.chartNumber : number;
+    const onChart = !done && Boolean(chartNumber);
+    const { row, wrongSide, order, runs, before, after } = Core.rowInstruction(chart, chartNumber || 1);
+    $('knit-row').textContent = done ? '全部織完了' : current ? Project.title(plan, current) : `第 ${number} ${unit()}`;
     $('knit-side').textContent = done ? '' : [
+        plan ? `全部第 ${number}／${totalRows()} 步` : '',
+        ...!onChart ? [current.stitches ? `織完針上有 ${current.stitches} 針` : ''] : [
         chart.mode === 'round' ? '正面，全下針，由右往左讀圖'
             : wrongSide ? '反面，全上針，由左往右讀圖' : '正面，全下針，由右往左讀圖',
         chart.repeats.y > 1 ? `花樣第 ${row + 1} ${unit()}` : ''
-    ].filter(Boolean).join('，');
+    ]].filter(Boolean).join('，');
     $('knit-progress').max = totalRows();
     $('knit-progress').value = chart.progress;
     $('knit-progress').setAttribute('aria-label', `已織 ${chart.progress} / ${totalRows()} ${unit()}`);
     $('knit-back').disabled = chart.progress === 0;
     $('knit-next').disabled = done;
-    $('knit-next').textContent = `織完這${unit()}`;
-    $('knit-back').textContent = `上一${unit()}`;
+    $('knit-next').textContent = current && current.kind === 'action' ? '做好了' : `織完這${unit()}`;
+    $('knit-back').textContent = plan ? '上一步' : `上一${unit()}`;
     $('knit-jump').max = totalRows();
-    $('knit-jump-unit').textContent = unit();
+    $('knit-jump-unit').textContent = plan ? '步' : unit();
     renderVoice();
     setValue('knit-jump', number);
-    for (const id of ['knit-strip', 'knit-runs', 'knit-note']) $(id).hidden = done;
+    for (const id of ['knit-strip', 'knit-runs']) $(id).hidden = !onChart;
+    $('knit-note').hidden = done;
+    $('knit-text').hidden = done || onChart;
     if (done) return;
+    if (!onChart) {
+        $('knit-text').textContent = current.text;
+        $('knit-note').textContent = stepTip(current);
+        return;
+    }
 
-    drawStrip(row, number);
+    drawStrip(row, chartNumber);
     $('knit-runs').replaceChildren(...runs.map(run =>
         element('li', {}, chip(run.color), chart.palette[run.color].name, element('b', { textContent: run.count }))));
     const notes = [];
+    const tip = current && stepTip(current);
+    if (tip) notes.push(tip);
     if (before || after) notes.push(`開頭先織 ${before} 針邊針，結尾再織 ${after} 針邊針。`);
     if (chart.repeats.x > 1) notes.push(`以上 ${chart.width} 針，重複 ${chart.repeats.x} 次。`);
     for (const f of report.longFloats.filter(f => f.row === row)) {
@@ -400,7 +437,7 @@ function drawStrip(row, number) {
     const g = prepare(canvas, width, ch * 5);
     rows.forEach((r, i) => {
         const absolute = number + 2 - i;
-        if (absolute < 1 || absolute > totalRows()) return;   // 還沒起織或已超出的排留白
+        if (absolute < 1 || absolute > chartRows()) return;   // 還沒起織或已超出的排留白
         const cells = chart.cells[((r % chart.height) + chart.height) % chart.height];
         cells.forEach((v, c) => {
             const x = width - (c + 1) * cw;
@@ -449,7 +486,9 @@ async function keepAwake() {
 const VOICE_STORE = 'knitChart.voice.v1';
 
 function announce() {
-    Voice.say(chart.progress >= totalRows() ? ['全部織完了'] : Core.spokenRow(chart, chart.progress + 1),
+    const phrases = chart.progress >= totalRows() ? ['全部完成了']
+        : plan ? Project.spokenStep(chart, plan, plan.steps[chart.progress]) : Core.spokenRow(chart, chart.progress + 1);
+    Voice.say(phrases,
         Number($('speak-pause').value));
 }
 
@@ -487,7 +526,7 @@ Voice.oncommand = (name, heard) => {
         step(name === 'next' ? 1 : -1);
         // 沒開朗讀時也要有回應，眼睛才不用離開織片
         if (chart.progress !== before && !$('speak').checked) {
-            Voice.say([chart.progress >= totalRows() ? '全部織完了' : `第 ${chart.progress + 1} ${unit()}`]);
+            Voice.say([chart.progress >= totalRows() ? '全部完成了' : plan ? Project.title(plan, plan.steps[chart.progress]) : `第 ${chart.progress + 1} ${unit()}`]);
         }
     }
     $('voice-status').textContent = `聽到「${heard.slice(-12)}」`;
@@ -577,10 +616,19 @@ async function openFile(file) {
     try {
         let data;
         try { data = JSON.parse(await file.text()); } catch { throw new Error('這不是可用的織圖檔：讀不出內容'); }
-        loadChart(Core.parseChart(data));
+        if (Array.isArray(data?.charts)) {
+            restoreBackup(data.charts);
+            return;
+        }
+        const { id, ...incoming } = Core.parseChart(data);
+        loadChart(incoming);
+        $('library').close();
+        switchTab('design');
+        fitZoom();
         notify(`已開啟「${chart.name}」。`, false);
     } catch (error) {
-        notify(error.message);
+        if ($('library').open) $('library-status').textContent = error.message;
+        else notify(error.message);
     }
 }
 
@@ -590,7 +638,7 @@ const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob
 
 /** 整張圖壓縮後放在網址 # 後面，瀏覽器不會把這段送給伺服器。 */
 async function encodeShare() {
-    const data = { ...chart, progress: 0 };
+    const { id, ...data } = { ...chart, progress: 0 };
     return toBase64(await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('deflate-raw')));
 }
 async function decodeShare(text) {
@@ -621,7 +669,11 @@ function buildPrintSheet() {
         element('p', { textContent: `密度：10 公分 ${chart.gauge.stitches} 針 × ${chart.gauge.rows} 排。${report.longFloats.length ? '圖上圓點是夾線位置。' : ''}` }),
         legend,
         element('img', { src: canvas.toDataURL('image/png'), alt: '織圖' }),
-        element('ol', {}, ...rows.map(line => element('li', { textContent: line }))));
+        element('ol', {}, ...rows.map(line => element('li', { textContent: line }))),
+        ...(plan ? [element('h2', { textContent: `${plan.type.name}的步驟` }),
+            element('p', { textContent: `完成約 ${plan.size.around.toFixed(1)} × ${plan.size.height.toFixed(1)} 公分。` }),
+            element('ol', { className: 'steps' }, ...groupSteps(plan).map(g => element('li', { textContent: g })))] : []),
+        ...(chart.note ? [element('h2', { textContent: '筆記' }), element('p', { className: 'note', textContent: chart.note })] : []));
 }
 
 /* ---------- 新織圖 ---------- */
@@ -645,7 +697,7 @@ function openStart() {
         const next = motifChart(motif);
         drawFabric(canvas, next.cells, next.palette, next.gauge, 120, 120, Math.max(16, Math.min(28, next.width * 2)));
         canvas.style.width = canvas.style.height = '';
-        return element('button', { onclick: () => { $('start').close(); loadChart(next); switchTab('design'); fitZoom(); } }, canvas, motif.name);
+        return element('button', { onclick: () => { $('start').close(); loadChart(next); switchTab('design'); fitZoom(); } }, canvas, motif.name, element('small', { textContent: motif.level }));
     }));
     $('start').showModal();
 }
@@ -805,23 +857,12 @@ sourceCanvas.onpointerup = sourceCanvas.onpointercancel = () => {
     convertImage();
 };
 
-/** 換掉整張圖，但留一步復原，原本的圖不會不見。 */
+/** 轉好的圖是新的一張，原本那張留在「我的織圖」。 */
 function applyImage() {
     $('image-dialog').close();
     if ($('start').open) $('start').close();
-    if (chart) {
-        const { name, width, height, cells, palette, repeats, progress } = chart;
-        undoStack.push(JSON.stringify({ name, width, height, cells, palette, repeats, progress }));
-        redoStack = [];
-        chart = { ...imageResult, mode: chart.mode, edge: chart.edge, maxFloat: chart.maxFloat };
-        color = Math.min(1, chart.palette.length - 1);
-        cursor = { row: 0, col: 0 };
-        refresh();
-        notify('已轉成織圖，可以逐格修改。按「復原」能回到原本的圖。', false);
-    } else {
-        loadChart(imageResult);
-        notify('已轉成織圖，可以逐格修改。', false);
-    }
+    loadChart(chart ? { ...imageResult, mode: chart.mode, maxFloat: chart.maxFloat } : imageResult);
+    notify('已轉成新的織圖，可以逐格修改。', false);
     // 圖片的渡線通常很多，圓點會蓋住圖案，修圖時先關掉
     $('show-catches').checked = false;
     switchTab('design');
@@ -892,6 +933,11 @@ $('mode').onchange = e => setOption({ mode: e.target.value });
 $('max-float').onchange = () => setOption({ maxFloat: Math.round(bound('max-float', 1, 20, 5)) });
 $('edge').onchange = () => setOption({ edge: Math.round(Math.min(40, Math.max(0, Number($('edge').value) || 0))) });
 $('gauge-stitches').onchange = () => setOption({ gauge: { ...chart.gauge, stitches: bound('gauge-stitches', 4, 80, 22) } });
+for (const [axis, low, high, fallback] of [['stitches', 4, 80, 22], ['rows', 4, 100, 26]]) {
+    $(`gauge-${axis}-2`).onchange = () => setOption({ gauge: { ...chart.gauge, [axis]: bound(`gauge-${axis}-2`, low, high, fallback) } });
+}
+$('note').onchange = () => setOption({ note: $('note').value });
+$('to-make').onclick = () => switchTab('make');
 $('gauge-rows').onchange = () => setOption({ gauge: { ...chart.gauge, rows: bound('gauge-rows', 4, 100, 26) } });
 $('repeat-x').onchange = () => setOption({ repeats: { ...chart.repeats, x: Math.round(bound('repeat-x', 1, 200, 1)) } });
 $('repeat-y').onchange = () => setOption({ repeats: { ...chart.repeats, y: Math.round(bound('repeat-y', 1, 200, 1)) } });
@@ -942,8 +988,8 @@ document.querySelectorAll('[data-preview]').forEach(b => { b.onclick = () => { i
 for (const id of ['image-stitches', 'image-colors', 'image-source-colors', 'image-brightness', 'image-contrast', 'image-two', 'image-clean']) $(id).oninput = queueConvert;
 
 document.addEventListener('keydown', event => {
-    if (!chart || $('start').open || $('image-dialog').open) return;
-    const typing = /^(INPUT|SELECT)$/.test(event.target.tagName) && !['checkbox', 'range'].includes(event.target.type);
+    if (!chart || document.querySelector('dialog[open]')) return;
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) && !['checkbox', 'range'].includes(event.target.type);
     if (typing) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
@@ -952,7 +998,7 @@ document.addEventListener('keydown', event => {
         else if (key === 'y' || (key === 'z' && event.shiftKey)) timeTravel(redoStack, undoStack);
         else return;
         event.preventDefault();
-    } else if (tab === 'knit' && key === ' ' && event.target.tagName !== 'BUTTON') {
+    } else if (tab === 'knit' && key === ' ' && event.target.tagName !== 'BUTTON' && event.target.type !== 'checkbox') {
         event.preventDefault();
         if (!event.repeat) step(1);
     } else if (tab === 'design' && Number(key) >= 1 && Number(key) <= chart.palette.length) {
@@ -974,21 +1020,14 @@ async function start() {
     $('share').hidden = !online || !window.CompressionStream;
     if (online && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-    let saved = null;
-    try { saved = Core.parseChart(JSON.parse(localStorage.getItem(STORE))); } catch { /* 第一次使用或存檔壞掉 */ }
+    const saved = readCurrent();
     const shared = location.hash.startsWith('#c=') ? location.hash.slice(3) : '';
     if (shared) {
         history.replaceState(null, '', location.pathname);
         try {
-            const incoming = await decodeShare(shared);
-            if (saved) {
-                // 收到的圖會蓋掉自動保存的那張，先讓對方有機會留下來
-                const keep = new Blob([JSON.stringify(saved)], { type: 'application/json' });
-                const filename = `${saved.name.replace(/[\\/:*?"<>|]/g, '_')}.json`;
-                loadChart(incoming);
-                notify(`已開啟分享的「${incoming.name}」。你原本的「${saved.name}」：`);
-                $('notice').append(element('button', { textContent: '下載保留', onclick: () => download(keep, filename) }));
-            } else loadChart(incoming);
+            const { id, ...incoming } = await decodeShare(shared);
+            loadChart(incoming);
+            notify(`已開啟分享的「${incoming.name}」。${saved ? `你原本的「${saved.name}」在「我的織圖」裡。` : ''}`);
             return;
         } catch {
             notify('這個分享連結不完整或已損壞，請對方重新複製一次。');
@@ -997,4 +1036,3 @@ async function start() {
     if (saved) loadChart(saved);
     else openStart();
 }
-start();

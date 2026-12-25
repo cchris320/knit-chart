@@ -16,12 +16,14 @@
   <nav role="tablist" aria-label="工作階段">
     <button role="tab" data-tab="design" id="tab-design">設計</button>
     <button role="tab" data-tab="plan" id="tab-plan">檢查與尺寸</button>
+    <button role="tab" data-tab="make" id="tab-make">做成品</button>
     <button role="tab" data-tab="knit" id="tab-knit">跟著織</button>
+    <button role="tab" data-tab="tools" id="tab-tools">小工具</button>
   </nav>
   <div class="file-actions">
+    <button id="library-open">我的織圖</button>
     <button id="new">新織圖</button>
     <button id="from-image">圖片轉織圖</button>
-    <button id="open">開啟</button>
     <button id="save">存檔</button>
     <button id="print">列印</button>
     <button id="share" hidden>分享連結</button>
@@ -91,7 +93,16 @@
       <p class="muted">手套、袖口容易勾到手指，建議 5 針；帽子、圓肩可放寬到 7 針。粗線要再短一點。</p>
       <div id="report"></div>
     </section>
-    <section>
+    <section id="size-by-project" hidden>
+      <h2>尺寸</h2>
+      <p id="project-size"></p>
+      <button id="to-make">到「做成品」修改</button>
+      <div class="fields">
+        <label>10 公分幾針 <input type="number" id="gauge-stitches-2" min="4" max="80" step="0.5"></label>
+        <label>10 公分幾排 <input type="number" id="gauge-rows-2" min="4" max="100" step="0.5"></label>
+      </div>
+    </section>
+    <section id="size-by-hand">
       <h2>尺寸</h2>
       <p class="muted">先織一塊同花樣的試織片，洗過晾乾再量。</p>
       <div class="fields">
@@ -117,6 +128,42 @@
       </div>
       <div id="yarn"></div>
     </section>
+    <section>
+      <h2>筆記</h2>
+      <label class="muted" for="note">線材、針號、改了哪裡，下次織才接得上。會跟著織圖一起存檔和列印。</label>
+      <textarea id="note" rows="6" maxlength="5000"></textarea>
+    </section>
+  </div>
+
+  <div id="view-make" hidden>
+    <h2>想做什麼？</h2>
+    <p class="muted">照練習順序排列。選好之後，會用目前這張織圖排出從起針到收尾的每一圈。</p>
+    <div id="templates"></div>
+    <div id="make-detail" class="plan" hidden>
+      <section>
+        <h2 id="make-title"></h2>
+        <p id="make-hint" class="muted"></p>
+        <div class="fields">
+          <label><span id="make-around-label"></span>（公分） <input type="number" id="make-around" min="5" max="300" step="0.5"></label>
+          <label>高度（公分） <input type="number" id="make-height" min="2" max="200" step="0.5"></label>
+          <label>邊緣高度（公分） <input type="number" id="make-rib" min="0" max="50" step="0.5"></label>
+          <label>縮小多少（%） <input type="number" id="make-ease" min="0" max="40"></label>
+          <label>主色 <select id="make-main"></select></label>
+          <label>花樣直向重複（0 為自動） <input type="number" id="make-repeat" min="0" max="50"></label>
+        </div>
+        <p class="muted">織物有彈性，貼身的東西要比實際小一點才會服貼。密度在「檢查與尺寸」修改。</p>
+        <div id="make-warnings"></div>
+        <div class="button-row">
+          <button id="make-start" class="primary">開始跟著織</button>
+          <button id="make-none">不做成品，只織花樣</button>
+        </div>
+      </section>
+      <section>
+        <h2>步驟總覽</h2>
+        <p id="make-summary" class="verdict"></p>
+        <ol id="make-steps"></ol>
+      </section>
+    </div>
   </div>
 
   <div id="view-knit" hidden>
@@ -126,6 +173,7 @@
       <progress id="knit-progress"></progress>
       <span id="voice-status" role="status"></span>
     </div>
+    <p id="knit-text" hidden></p>
     <canvas id="knit-strip"></canvas>
     <ol id="knit-runs"></ol>
     <p id="knit-note"></p>
@@ -137,7 +185,12 @@
       <label>跳到第 <input type="number" id="knit-jump" min="1"> <span id="knit-jump-unit">排</span></label>
       <span class="muted">也可以按空白鍵前進。進度會自動記住。</span>
     </div>
-    <section id="voice">
+    <section class="knit-extra">
+      <h2>拍照對圖</h2>
+      <p class="muted">忘記織到哪裡，或懷疑織錯色時，拍一張正面照來比對。照片只在這台裝置處理。</p>
+      <button id="photo-open">用照片比對</button>
+    </section>
+    <section id="voice" class="knit-extra">
       <h2>用聲音</h2>
       <div class="toolbar">
         <button id="listen" aria-pressed="false">用說的前進</button>
@@ -150,13 +203,62 @@
       <p id="listen-help" class="muted"></p>
     </section>
   </div>
+
+  <div id="view-tools" class="plan" hidden>
+    <section>
+      <h2>平均加減針</h2>
+      <div class="fields">
+        <label>現在幾針 <input type="number" id="spread-from" min="1" max="2000" value="100"></label>
+        <label>要變成幾針 <input type="number" id="spread-to" min="1" max="4000" value="112"></label>
+      </div>
+      <p id="spread-result" class="result"></p>
+    </section>
+    <section>
+      <h2>密度換算</h2>
+      <p class="muted">織譜的密度跟你不同時，算出同樣尺寸要幾針。算排數也可以，密度改填 10 公分幾排。</p>
+      <div class="fields">
+        <label>織譜的針數 <input type="number" id="convert-amount" min="1" max="2000" value="100"></label>
+        <label>織譜 10 公分幾針 <input type="number" id="convert-theirs" min="4" max="100" step="0.5" value="20"></label>
+        <label>我 10 公分幾針 <input type="number" id="convert-mine" min="4" max="100" step="0.5" value="22"></label>
+        <label>花樣倍數 <input type="number" id="convert-multiple" min="1" max="200" value="1"></label>
+        <label>再加幾針 <input type="number" id="convert-extra" min="0" max="40" value="0"></label>
+      </div>
+      <p id="convert-result" class="result"></p>
+    </section>
+    <section>
+      <h2>量密度</h2>
+      <p class="muted">避開邊緣，量試織片中間。量越寬越準。</p>
+      <div class="fields">
+        <label>量了幾公分寬 <input type="number" id="gauge-w" min="1" max="50" step="0.1" value="10"></label>
+        <label>有幾針 <input type="number" id="gauge-w-count" min="1" max="300" step="0.5"></label>
+        <label>量了幾公分高 <input type="number" id="gauge-h" min="1" max="50" step="0.1" value="10"></label>
+        <label>有幾排 <input type="number" id="gauge-h-count" min="1" max="300" step="0.5"></label>
+      </div>
+      <p id="gauge-result" class="result"></p>
+      <button id="gauge-apply" disabled>套用到目前的織圖</button>
+    </section>
+    <section>
+      <h2>要買幾球</h2>
+      <p class="muted">換線時用長度算比用重量準，因為每種線粗細不同。</p>
+      <div class="fields">
+        <label>織譜總共要多少 <input type="number" id="balls-need" min="1" max="20000" value="300"></label>
+        <label>我的線一球多少 <input type="number" id="balls-each" min="1" max="5000" value="110"></label>
+        <label>多備（%） <input type="number" id="balls-spare" min="0" max="100" value="10"></label>
+      </div>
+      <p id="balls-result" class="result"></p>
+    </section>
+    <section class="wide">
+      <h2>提花小抄</h2>
+      <div id="tips"></div>
+    </section>
+  </div>
 </main>
 
 <div id="print-sheet" aria-hidden="true"></div>
 
 <dialog id="start" aria-labelledby="start-title">
   <h2 id="start-title">開始一張織圖</h2>
-  <p id="start-warning" class="muted">目前的織圖會被換掉；還要用的話，請先按「存檔」。</p>
+  <p id="start-warning" class="muted">目前的織圖會留在「我的織圖」。</p>
   <h3>從花樣開始</h3>
   <div id="motifs"></div>
   <h3>從圖片開始</h3>
@@ -172,6 +274,8 @@
   <div class="toolbar">
     <button id="image-pick" class="primary">選圖片</button>
     <input id="image" type="file" accept="image/*" hidden>
+    <input type="text" id="image-text" maxlength="12" placeholder="或輸入文字，例如名字" aria-label="要轉成織圖的文字">
+    <button id="image-text-use">用文字</button>
     <span class="muted">圖片只在這台裝置處理，不會上傳。</span>
   </div>
   <p id="image-error" role="alert"></p>
@@ -213,8 +317,47 @@
   </div>
 </dialog>
 
+<dialog id="library" aria-labelledby="library-title">
+  <h2 id="library-title">我的織圖</h2>
+  <p class="muted">存在這個瀏覽器裡。清除瀏覽資料會不見，請偶爾備份。</p>
+  <div id="library-list"></div>
+  <p id="library-status" role="status"></p>
+  <div class="dialog-actions">
+    <button id="open">開啟檔案</button>
+    <button id="backup">全部備份</button>
+    <button id="library-close" class="primary">關閉</button>
+  </div>
+</dialog>
+
+<dialog id="photo-dialog" aria-labelledby="photo-title">
+  <h2 id="photo-title">拍照對圖</h2>
+  <div class="toolbar">
+    <button id="photo-pick" class="primary">選照片</button>
+    <input id="photo" type="file" accept="image/*" hidden>
+  </div>
+  <p id="photo-error" role="alert"></p>
+  <div id="photo-work" hidden>
+    <ol class="muted">
+      <li>把四個角拖到織片正面，框住提花的部分。</li>
+      <li>上緣對齊最新織好的那一圈，左右切在針目的邊界上。</li>
+      <li>數一下框內橫向有幾針，填在下面。框兩組花樣以上比較準。</li>
+    </ol>
+    <canvas id="photo-canvas" aria-label="織片照片，拖曳四個角框出提花區"></canvas>
+    <div class="fields"><label>框內橫向幾針 <input type="number" id="photo-cols" min="4" max="200"></label></div>
+    <button id="photo-run" class="primary">開始比對</button>
+    <div id="photo-result" role="status"></div>
+  </div>
+  <div class="dialog-actions">
+    <button id="photo-close">關閉</button>
+    <button id="photo-apply" class="primary" hidden></button>
+  </div>
+</dialog>
+
 <script src="chart-core.js"></script>
+<script src="project-core.js"></script>
+<script src="photo-core.js"></script>
 <script src="voice.js"></script>
 <script src="app.js"></script>
+<script src="extras.js"></script>
 </body>
 </html>
