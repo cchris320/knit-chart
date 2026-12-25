@@ -206,3 +206,10 @@ test('朗讀內容：針數加總正確、反面與夾線說清楚', () => {
     assert.match(K.spokenRow({ ...chart, mode: 'flat' }, 2)[0], /反面/);
     assert.deepEqual(K.spokenRow(chartOf(['111']), 1), ['第 1 圈', '整圈都是C1']);
 });
+
+test('片織時線停在另一側會提醒，圈織不會', () => {
+    const flat = motif => { const m = K.motifs.find(x => x.name === motif); return K.createChart({ width: m.cells[0].length, height: m.cells.length, cells: m.cells, mode: 'flat', repeats: { x: 4, y: 3 }, palette: ['#ffffff', '#aa0000', '#0000aa'].map((hex, i) => ({ hex, name: `C${i}` })) }); };
+    assert.deepEqual(K.inspect(flat('小點')).misplaced.map(m => [m.color, m.from, m.to]), [[1, 1, 3]]);
+    for (const name of ['階梯', '方塊', '直條']) assert.deepEqual(K.inspect(flat(name)).misplaced, [], name);
+    assert.deepEqual(K.inspect({ ...flat('小點'), mode: 'round' }).misplaced, []);
+});

@@ -175,6 +175,25 @@
 
     const MIN_LIGHTNESS_GAP = 20;
 
+    /**
+     * 片織時，線織完一排會停在那一側。下次再用若隔了偶數排，就得從另一側開始，
+     * 線卻不在那裡。圈織沒有這個問題。
+     */
+    function misplacedYarns(chart) {
+        if (chart.mode !== 'flat') return [];
+        const main = chart.project && edgeOf(chart) ? chart.project.main : -1;      // 邊針每排都用主色
+        const total = chart.height * Math.min(2, chart.repeats.y);
+        const found = [];
+        chart.palette.forEach((_, color) => {
+            if (color === main) return;
+            const rows = [];
+            for (let r = 0; r < total; r++) if (chart.cells[r % chart.height].includes(color)) rows.push(r + 1);
+            const at = rows.findIndex((r, i) => i && (r - rows[i - 1]) % 2 === 0);
+            if (at > 0) found.push({ color, from: rows[at - 1], to: rows[at] });
+        });
+        return found;
+    }
+
     function inspect(chart) {
         const longFloats = [];
         const crowdedRows = [];
@@ -198,7 +217,7 @@
         }
         const lowContrast = [...pairs.values()].filter(([a, b]) =>
             Math.abs(hexToLab(chart.palette[a].hex)[0] - hexToLab(chart.palette[b].hex)[0]) < MIN_LIGHTNESS_GAP);
-        return { longFloats, crowdedRows, lowContrast, longest };
+        return { longFloats, crowdedRows, lowContrast, longest, misplaced: misplacedYarns(chart) };
     }
 
     /* ---------- 編織指示 ---------- */

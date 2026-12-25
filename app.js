@@ -344,6 +344,10 @@ function renderPlan() {
     }
 }
 
+const misplacedText = ({ color: c, from, to }) =>
+    `來回織時，${chart.palette[c].name}在第 ${from} 排織完會停在${from % 2 ? '左' : '右'}邊，第 ${to} 排卻要從${from % 2 ? '右' : '左'}邊開始用，線不在那裡。建議改成圈織，或換每排都有兩色的花樣，例如「階梯」「方塊」。
+`.trim();
+
 function renderReport() {
     const box = $('report');
     const items = [];
@@ -359,13 +363,13 @@ function renderReport() {
         items.push(element('button', { onclick: go(row),
             textContent: `第 ${row + 1} ${unit()}：${floats.map(f => `${name(f.color)}渡 ${f.length} 針（${cm(f.length)} 公分），夾在第 ${[...f.catches].sort((a, b) => a - b).map(c => c + 1).join('、')} 針`).join('；')}` }));
     }
-    const nodes = [];
+    const nodes = report.misplaced.map(m => element('p', { className: 'warning', textContent: misplacedText(m) }));
     if (items.length) {
         nodes.push(element('p', { className: 'verdict warn', textContent: `有 ${items.length} 處要留意` }),
             element('p', { className: 'muted', textContent: '點一下可以跳到那一排修改。不想改圖的話，照標示的位置夾線就好；針位由右往左數。' }),
             element('ul', {}, ...items.map(i => element('li', {}, i))));
     } else {
-        nodes.push(element('p', { className: 'verdict', textContent: '可以直接織' }),
+        nodes.push(element('p', { className: 'verdict', textContent: report.misplaced.length ? '渡線沒有問題' : '可以直接織' }),
             element('p', { textContent: report.longest
                 ? `每${unit()}最多兩色，最長的渡線 ${report.longest} 針，不需要夾線。`
                 : '這張圖每一排都只有一色，沒有渡線。' }));

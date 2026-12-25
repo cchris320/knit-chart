@@ -153,7 +153,7 @@ function renderMake() {
     setValue('make-repeat', p.repeatY);
     $('make-main').replaceChildren(...chart.palette.map((c, i) => element('option', { value: i, textContent: c.name })));
     $('make-main').value = plan.main;
-    $('make-warnings').replaceChildren(...plan.warnings.map(w => element('p', { className: 'warning', textContent: w })));
+    $('make-warnings').replaceChildren(...[...plan.warnings, ...report.misplaced.map(misplacedText)].map(w => element('p', { className: 'warning', textContent: w })));
     $('make-start').textContent = chart.progress ? '繼續跟著織' : '開始跟著織';
     $('make-summary').textContent = `起 ${plan.castOn} 針，花樣橫向 ${plan.repeatX} 組、直向 ${plan.repeatY} 組，完成約 ${plan.size.around.toFixed(1)} × ${plan.size.height.toFixed(1)} 公分`;
     $('make-steps').replaceChildren(...groupSteps(plan).map(line => element('li', { textContent: line })));
