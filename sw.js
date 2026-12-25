@@ -1,5 +1,5 @@
 // 有網路就拿最新版並更新快取，沒網路才用快取，避免使用者卡在舊版。
-const CACHE = 'knit-chart-v1';
+const CACHE = 'knit-chart-v2';
 const FILES = ['./', 'index.html', 'styles.css', 'chart-core.js', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
@@ -11,7 +11,7 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET' || new URL(event.request.url).origin !== location.origin) return;
-    event.respondWith(fetch(event.request).then(response => {
+    event.respondWith(fetch(event.request, { cache: 'no-cache' }).then(response => {
         if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then(cache => cache.put(event.request, copy));

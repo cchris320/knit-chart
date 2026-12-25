@@ -150,3 +150,28 @@ test('片織邊針分到兩側並計入總針數；圈織不算邊針', () => {
     assert.match(K.writtenInstructions(flat), /邊針合計 3 針/);
     assert.equal(K.measure({ ...flat, mode: 'round' }).stitches, 8);
 });
+
+test('指定毛線色時只用那些顏色，並保留色名', () => {
+    const image = picture(40, 40, x => x < 20 ? [250, 40, 30] : [240, 240, 235]);
+    const yarn = [{ hex: '#23344a', name: '深藍' }, { hex: '#a3262a', name: '紅' }, { hex: '#f3efe6', name: '米白' }];
+    const { palette } = K.imageToChart(image, { stitches: 10, colors: 2, gauge: { stitches: 20, rows: 20 }, palette: yarn });
+    assert.deepEqual(palette.map(c => c.name).sort(), ['紅', '米白'].sort());
+});
+
+test('提高對比能分開原本混在一起的灰階', () => {
+    const image = picture(40, 40, x => x < 20 ? [120, 120, 120] : [136, 136, 136]);
+    const spread = contrast => {
+        const { palette } = K.imageToChart(image, { stitches: 10, colors: 2, gauge: { stitches: 20, rows: 20 }, contrast });
+        const levels = palette.map(c => parseInt(c.hex.slice(1, 3), 16));
+        return Math.max(...levels) - Math.min(...levels);
+    };
+    assert.ok(spread(100) > spread(0) * 2);
+});
+
+test('最大尺寸、8 色的圖片能在合理時間內轉完', () => {
+    const image = picture(400, 500, (x, y) => [x * 255 / 400, y * 255 / 500, (x * y) % 256]);
+    const start = performance.now();
+    const result = K.imageToChart(image, { stitches: 200, colors: 8, gauge: { stitches: 20, rows: 24 } });
+    assert.deepEqual([result.width, result.height], [200, 300]);
+    assert.ok(performance.now() - start < 5000);
+});

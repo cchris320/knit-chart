@@ -8,7 +8,7 @@ html { scrollbar-gutter: stable; }
 [hidden] { display: none !important; }
 body { background: var(--bg); color: var(--ink); font: 16px/1.55 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 10px 20px; background: var(--navy); }
-#name { flex: 1 1 180px; max-width: 320px; font-size: 1.1rem; font-weight: 700; color: #fff; background: transparent; border-color: transparent; }
+#name { flex: 1 1 140px; max-width: 320px; font-size: 1.1rem; font-weight: 700; color: #fff; background: transparent; border-color: transparent; }
 #name:hover, #name:focus { border-color: #8496ad; }
 nav { display: flex; gap: 4px; }
 nav button { background: transparent; color: #dce5ef; border-color: transparent; }
@@ -87,7 +87,14 @@ dialog::backdrop { background: #101924a8; }
 #motifs { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
 #motifs button { padding: 6px; }
 #motifs canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; margin-bottom: 4px; }
-#image-preview { max-width: 100%; margin: 12px 0; }
+#image-dialog { width: min(860px, calc(100vw - 24px)); }
+#image-error { color: var(--red); margin-top: 10px; }
+#image-error:empty { display: none; }
+.image-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px 24px; }
+.image-pair canvas { display: block; max-width: 100%; margin-bottom: 8px; border: 1px solid var(--line); }
+#image-source { touch-action: none; cursor: crosshair; }
+#image-info { margin-top: 12px; white-space: pre-line; }
+#image-dialog .dialog-actions { position: sticky; bottom: -22px; margin: 12px -22px -22px; padding: 12px 22px; background: var(--panel); border-top: 1px solid var(--line); }
 .dialog-actions { justify-content: flex-end; margin-top: 18px; }
 #print-sheet { display: none; }
 @media (max-width: 860px) {

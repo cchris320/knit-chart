@@ -15,7 +15,9 @@ let cursor = { row: 0, col: 0 };
 let undoStack = [];
 let redoStack = [];
 let stroke = null;
-let imageData = null;
+let imageSource = null;      // 縮到適當大小的原圖
+let imageCrop = null;        // 框選範圍，單位是 imageSource 的像素
+let imagePreview = 'grid';
 let imageResult = null;
 let wakeLock = null;
 let saveWarned = false;
@@ -35,8 +37,10 @@ function edit(change) {
 
 function timeTravel(from, to) {
     if (!from.length || stroke) return;
-    to.push(snapshot());
-    chart = { ...chart, ...JSON.parse(from.pop()) };
+    // 換整張圖的那一步還會改名稱、重複次數等，復原時要換回同一組欄位
+    const entry = JSON.parse(from.pop());
+    to.push(JSON.stringify(Object.fromEntries(Object.keys(entry).map(key => [key, chart[key]]))));
+    chart = { ...chart, ...entry };
     refresh();
 }
 
@@ -595,45 +599,184 @@ function openStart() {
     $('start').showModal();
 }
 
+/* ---------- 圖片轉織圖 ---------- */
+
+function openImage() {
+    $('image-source-colors').options[1].disabled = !chart;
+    $('image-dialog').showModal();
+    renderImage();
+}
+
 async function readImage(file) {
-    imageData = null;
-    if (file) {
-        try {
-            const bitmap = await createImageBitmap(file);
-            const scale = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
-            const canvas = element('canvas', { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) });
-            const g = canvas.getContext('2d');
-            g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            imageData = g.getImageData(0, 0, canvas.width, canvas.height);
-            $('image').dataset.name = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
-        } catch {
-            $('image-info').textContent = '這張圖片讀不出來，請換成 JPG 或 PNG。';
-        }
+    if (!file) return;
+    $('image-error').textContent = '';
+    try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+        const source = element('canvas', { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) });
+        source.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, 0, 0, source.width, source.height);
+        imageSource = source;
+        imageSource.title = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || '圖片織圖';
+        wholeImage();
+    } catch {
+        $('image-error').textContent = '這張圖片讀不出來，請換成 JPG 或 PNG。';
     }
+    renderImage();
+}
+
+const wholeImage = () => { imageCrop = { x: 0, y: 0, width: imageSource.width, height: imageSource.height }; };
+
+function renderImage() {
+    $('image-work').hidden = !imageSource;
+    $('image-use').disabled = !imageSource;
+    $('image-pick').textContent = imageSource ? '換一張圖片' : '選圖片';
+    if (!imageSource) return;
+    drawSource();
     convertImage();
 }
 
+/** 兩張圖並排時各占一半寬，太高的圖改以高度為準。 */
+const fitPreview = (canvas, ratio) => Math.min(canvas.parentElement.clientWidth - 2, 340, 300 * ratio);
+
+function drawSource() {
+    const canvas = $('image-source');
+    const width = fitPreview(canvas, imageSource.width / imageSource.height);
+    const scale = width / imageSource.width;
+    const height = imageSource.height * scale;
+    const g = prepare(canvas, width, height);
+    g.drawImage(imageSource, 0, 0, width, height);
+    const { x, y, width: w, height: h } = imageCrop;
+    if (w === imageSource.width && h === imageSource.height) return;
+    g.fillStyle = '#101924a8';
+    g.beginPath();
+    g.rect(0, 0, width, height);
+    g.rect(x * scale, y * scale, w * scale, h * scale);
+    g.fill('evenodd');
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 2;
+    g.strokeRect(x * scale, y * scale, w * scale, h * scale);
+}
+
+let convertQueued = false;
+function queueConvert() {
+    if (convertQueued) return;
+    convertQueued = true;
+    requestAnimationFrame(() => { convertQueued = false; convertImage(); });
+}
+
 function convertImage() {
-    imageResult = null;
-    $('image-preview').hidden = $('image-use').disabled = !imageData;
-    if (!imageData) return;
+    if (!imageSource) return;
     const gauge = chart?.gauge || { stitches: 22, rows: 26 };
-    const stitches = Math.max(5, Math.min(Core.MAX_WIDTH, Math.round(Number($('image-stitches').value)) || 40));
-    const options = { stitches, gauge, colors: Number($('image-colors').value), clean: $('image-clean').checked };
+    const useChart = chart && $('image-source-colors').value === 'chart';
+    $('image-colors').parentElement.hidden = useChart;
+    const { x, y, width: w, height: h } = imageCrop;
+    const pixels = imageSource.getContext('2d').getImageData(x, y, w, h);
+    const options = {
+        gauge, clean: $('image-clean').checked, palette: useChart ? chart.palette : null,
+        stitches: Math.max(5, Math.min(Core.MAX_WIDTH, Math.round(Number($('image-stitches').value)) || 40)),
+        colors: Number($('image-colors').value),
+        brightness: Number($('image-brightness').value), contrast: Number($('image-contrast').value)
+    };
     const twoPerRow = $('image-two').checked;
-    const full = Core.imageToChart(imageData, { ...options, twoPerRow: false });
-    const simplified = twoPerRow ? full.cells.filter(row => new Set(row).size > 2).length : 0;
+    const full = Core.imageToChart(pixels, { ...options, twoPerRow: false });
+    const crowded = full.cells.filter(row => new Set(row).size > 2).length;
+    const simplified = twoPerRow ? crowded : 0;
     imageResult = Core.createChart({
-        name: $('image').dataset.name || '圖片織圖', gauge: { ...gauge }, repeats: { x: 1, y: 1 },
-        ...(simplified ? Core.imageToChart(imageData, { ...options, twoPerRow }) : full)
+        name: imageSource.title, gauge: { ...gauge }, repeats: { x: 1, y: 1 },
+        ...(simplified ? Core.imageToChart(pixels, { ...options, twoPerRow }) : full)
     });
-    const { width, height, cells, palette } = imageResult;
-    const previewWidth = Math.min(300, 320 * width / height * gauge.rows / gauge.stitches);
-    drawFabric($('image-preview'), cells, palette, gauge, previewWidth, previewWidth * height / width * gauge.stitches / gauge.rows, width);
+    drawImagePreview();
+
+    const { width, height, palette } = imageResult;
     const check = Core.inspect(imageResult);
-    $('image-info').textContent = `${width} 針 × ${height} 排，約 ${(width / gauge.stitches * 10).toFixed(0)} × ${(height / gauge.rows * 10).toFixed(0)} 公分。最長渡線 ${check.longest} 針。`
-        + (simplified ? `有 ${simplified} 排原本超過兩色，已簡化成兩色；細節不見的話，取消「每排最多兩色」再看看。` : '')
-        + (check.longest > 15 ? '渡線很長，大面積單色圖比較適合改用嵌花（intarsia）或織完再繡。' : '');
+    const idealRows = Math.round(options.stitches * h / w * gauge.rows / gauge.stitches);
+    $('image-info').textContent = [
+        `${width} 針 × ${height} 排，${palette.length} 色，約 ${(width / gauge.stitches * 10).toFixed(0)} × ${(height / gauge.rows * 10).toFixed(0)} 公分。最長渡線 ${check.longest} 針。`,
+        idealRows > Core.MAX_HEIGHT ? `圖片太長，已壓到上限 ${Core.MAX_HEIGHT} 排，比例會變扁；請框小一點或減少針數。` : '',
+        palette.length < 2 ? '只剩一種顏色，看不出圖案；請調整對比或取色方式。' : '',
+        simplified ? `有 ${simplified} 排原本超過兩色，已簡化成兩色；細節不見的話，取消「每排最多兩色」再看看。` : '',
+        crowded && !twoPerRow ? `有 ${crowded} 排超過兩色，織的時候要同時帶 3 條以上的線；可以勾「每排最多兩色」，或轉好後自己修。` : '',
+        check.longest > 15 ? '渡線很長，大面積單色圖比較適合改用嵌花（intarsia）或織完再繡。' : ''
+    ].filter(Boolean).join('\n');
+}
+
+function drawImagePreview() {
+    document.querySelectorAll('[data-preview]').forEach(b => b.setAttribute('aria-pressed', b.dataset.preview === imagePreview));
+    const { width, height, cells, palette, gauge } = imageResult;
+    const canvas = $('image-preview');
+    const ratio = width / height * gauge.rows / gauge.stitches;
+    const w = fitPreview(canvas, ratio);
+    if (imagePreview === 'fabric') return drawFabric(canvas, cells, palette, gauge, w, w / ratio, width);
+    const g = prepare(canvas, w, w / ratio);
+    const cw = w / width, ch = w / ratio / height;
+    cells.forEach((row, r) => row.forEach((v, c) => {
+        g.fillStyle = palette[v].hex;
+        g.fillRect((width - 1 - c) * cw, (height - 1 - r) * ch, cw + 0.5, ch + 0.5);
+    }));
+    if (Math.min(cw, ch) < 3) return;          // 格子太小時畫線只會糊成一片
+    g.strokeStyle = '#1c283640';
+    g.lineWidth = 0.5;
+    g.beginPath();
+    for (let c = 1; c < width; c++) { g.moveTo(c * cw, 0); g.lineTo(c * cw, w / ratio); }
+    for (let r = 1; r < height; r++) { g.moveTo(0, r * ch); g.lineTo(w, r * ch); }
+    g.stroke();
+}
+
+function sourcePoint(event) {
+    const box = $('image-source').getBoundingClientRect();
+    const limit = (v, high) => Math.max(0, Math.min(high, Math.round(v)));
+    return {
+        x: limit((event.clientX - box.left) / box.width * imageSource.width, imageSource.width),
+        y: limit((event.clientY - box.top) / box.height * imageSource.height, imageSource.height)
+    };
+}
+
+let cropStart = null;
+const sourceCanvas = $('image-source');
+sourceCanvas.onpointerdown = event => {
+    if (event.button) return;
+    cropStart = { ...sourcePoint(event), before: imageCrop };
+    sourceCanvas.setPointerCapture(event.pointerId);
+};
+sourceCanvas.onpointermove = event => {
+    if (!cropStart) return;
+    const p = sourcePoint(event);
+    const width = Math.abs(p.x - cropStart.x), height = Math.abs(p.y - cropStart.y);
+    // 只是點一下、或框得太小時，維持原本的範圍
+    const small = Math.min(width, height) < Math.max(imageSource.width, imageSource.height) * 0.03;
+    imageCrop = small || !width || !height ? cropStart.before
+        : { x: Math.min(p.x, cropStart.x), y: Math.min(p.y, cropStart.y), width, height };
+    drawSource();
+};
+sourceCanvas.onpointerup = sourceCanvas.onpointercancel = () => {
+    if (!cropStart) return;
+    cropStart = null;
+    convertImage();
+};
+
+/** 換掉整張圖，但留一步復原，原本的圖不會不見。 */
+function applyImage() {
+    $('image-dialog').close();
+    if ($('start').open) $('start').close();
+    if (chart) {
+        const { name, width, height, cells, palette, repeats, progress } = chart;
+        undoStack.push(JSON.stringify({ name, width, height, cells, palette, repeats, progress }));
+        redoStack = [];
+        chart = { ...imageResult, mode: chart.mode, edge: chart.edge, maxFloat: chart.maxFloat };
+        color = Math.min(1, chart.palette.length - 1);
+        cursor = { row: 0, col: 0 };
+        refresh();
+        notify('已轉成織圖，可以逐格修改。按「復原」能回到原本的圖。', false);
+    } else {
+        loadChart(imageResult);
+        notify('已轉成織圖，可以逐格修改。', false);
+    }
+    // 圖片的渡線通常很多，圓點會蓋住圖案，修圖時先關掉
+    $('show-catches').checked = false;
+    switchTab('design');
+    fitZoom();
+    $('zoom').value = Math.max(14, Number($('zoom').value));
+    renderCanvas();
 }
 
 /* ---------- 事件 ---------- */
@@ -719,12 +862,17 @@ window.addEventListener('beforeprint', buildPrintSheet);
 $('start-cancel').onclick = () => $('start').close();
 $('start').oncancel = event => { if (!chart) event.preventDefault(); };
 $('start-blank').onclick = () => { $('start').close(); loadChart(Core.createChart()); switchTab('design'); fitZoom(); };
-$('image').onchange = e => readImage(e.target.files[0]);
-for (const id of ['image-stitches', 'image-colors', 'image-two', 'image-clean']) $(id).onchange = convertImage;
-$('image-use').onclick = () => { if (!imageResult) return; $('start').close(); loadChart(imageResult); switchTab('design'); fitZoom(); };
+$('from-image').onclick = $('start-image').onclick = openImage;
+$('image-pick').onclick = () => $('image').click();
+$('image').onchange = e => { readImage(e.target.files[0]); e.target.value = ''; };
+$('image-whole').onclick = () => { wholeImage(); renderImage(); };
+$('image-cancel').onclick = () => $('image-dialog').close();
+$('image-use').onclick = applyImage;
+document.querySelectorAll('[data-preview]').forEach(b => { b.onclick = () => { imagePreview = b.dataset.preview; drawImagePreview(); }; });
+for (const id of ['image-stitches', 'image-colors', 'image-source-colors', 'image-brightness', 'image-contrast', 'image-two', 'image-clean']) $(id).oninput = queueConvert;
 
 document.addEventListener('keydown', event => {
-    if (!chart || $('start').open) return;
+    if (!chart || $('start').open || $('image-dialog').open) return;
     const typing = /^(INPUT|SELECT)$/.test(event.target.tagName) && !['checkbox', 'range'].includes(event.target.type);
     if (typing) return;
     const key = event.key.toLowerCase();

@@ -305,11 +305,8 @@
     /** Lab 空間 k-means；起點取彼此最遠的顏色，同一張圖每次結果相同。 */
     function quantize(labs, count) {
         const average = list => [0, 1, 2].map(k => list.reduce((s, v) => s + v[k], 0) / list.length);
-        let centers = [labs.reduce((a, b) => distance(a, average(labs)) <= distance(b, average(labs)) ? a : b)];
-        if (labs.length > 1) {
-            const mean = average(labs);
-            centers = [labs.reduce((a, b) => distance(a, mean) >= distance(b, mean) ? a : b)];
-        }
+        const mean = average(labs);
+        let centers = [labs.reduce((a, b) => distance(a, mean) >= distance(b, mean) ? a : b)];
         while (centers.length < count) {
             const gap = lab => Math.min(...centers.map(c => distance(c, lab)));
             const far = labs.reduce((a, b) => gap(a) >= gap(b) ? a : b);
@@ -324,12 +321,22 @@
         return centers;
     }
 
-    function imageToChart(image, { stitches, colors, gauge, twoPerRow = true, clean = true }) {
+    /** brightness、contrast 都是 -100～100，0 表示不變。 */
+    function adjustTone(rgb, brightness, contrast) {
+        const slope = contrast >= 0 ? 1 + contrast / 50 : 1 + contrast / 125;
+        return rgb.map(v => clamp((v - 128) * slope + 128 + brightness, 0, 255));
+    }
+
+    /**
+     * image 是 { width, height, data }（RGBA）。給 palette 時不自動取色，
+     * 每格改用其中最接近的顏色，結果也保留原本的色名。
+     */
+    function imageToChart(image, { stitches, colors, gauge, twoPerRow = true, clean = true, brightness = 0, contrast = 0, palette: fixed = null }) {
         const width = clamp(Math.round(stitches), 1, MAX_WIDTH);
         const height = rowsForImage(width, image.width, image.height, gauge);
-        const rgb = averageCells(image, width, height);
+        const rgb = averageCells(image, width, height).map(row => row.map(v => adjustTone(v, brightness, contrast)));
         const labs = rgb.map(row => row.map(rgbToLab));
-        const centers = quantize(labs.flat(), clamp(colors, 2, MAX_COLORS));
+        const centers = fixed ? fixed.map(c => hexToLab(c.hex)) : quantize(labs.flat(), clamp(colors, 2, MAX_COLORS));
         let grid = labs.map(row => row.map(lab => nearest(centers, lab)));
 
         if (clean) {
@@ -358,6 +365,7 @@
         const counts = centers.map((_, i) => grid.flat().filter(v => v === i).length);
         const order = counts.map((n, i) => i).filter(i => counts[i]).sort((a, b) => counts[b] - counts[a]);
         const palette = order.map((id, i) => {
+            if (fixed) return { ...fixed[id] };
             const sum = [0, 0, 0];
             grid.forEach((row, y) => row.forEach((v, x) => { if (v === id) rgb[y][x].forEach((c, k) => { sum[k] += c; }); }));
             const hex = '#' + sum.map(s => Math.round(s / counts[id]).toString(16).padStart(2, '0')).join('');

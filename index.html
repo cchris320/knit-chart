@@ -20,10 +20,11 @@
   </nav>
   <div class="file-actions">
     <button id="new">新織圖</button>
+    <button id="from-image">圖片轉織圖</button>
     <button id="open">開啟</button>
     <button id="save">存檔</button>
     <button id="print">列印</button>
-    <button id="share" hidden>複製分享連結</button>
+    <button id="share" hidden>分享連結</button>
     <input id="open-file" type="file" accept=".json,application/json" hidden>
   </div>
 </header>
@@ -145,24 +146,57 @@
   <p id="start-warning" class="muted">目前的織圖會被換掉；還要用的話，請先按「存檔」。</p>
   <h3>從花樣開始</h3>
   <div id="motifs"></div>
-  <h3>從圖片轉換</h3>
-  <div class="fields">
-    <label>圖片 <input type="file" id="image" accept="image/*"></label>
-    <label>花樣寬（針） <input type="number" id="image-stitches" min="5" max="200" value="40"></label>
-    <label>顏色數
-      <select id="image-colors"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
-    </label>
-  </div>
-  <div class="toolbar">
-    <label><input type="checkbox" id="image-two" checked> 每排最多兩色</label>
-    <label><input type="checkbox" id="image-clean" checked> 去掉單針雜點</label>
-  </div>
-  <canvas id="image-preview" hidden></canvas>
-  <p id="image-info" class="muted">圖片只在這台裝置處理。主體清楚、背景單純的圖效果最好。</p>
+  <h3>從圖片開始</h3>
+  <button id="start-image">選圖片，轉成像素織圖</button>
   <div class="dialog-actions">
     <button id="start-cancel">取消</button>
     <button id="start-blank">空白 24 × 24</button>
-    <button id="image-use" class="primary" disabled>用這張圖</button>
+  </div>
+</dialog>
+
+<dialog id="image-dialog" aria-labelledby="image-title">
+  <h2 id="image-title">圖片轉織圖</h2>
+  <div class="toolbar">
+    <button id="image-pick" class="primary">選圖片</button>
+    <input id="image" type="file" accept="image/*" hidden>
+    <span class="muted">圖片只在這台裝置處理，不會上傳。</span>
+  </div>
+  <p id="image-error" role="alert"></p>
+  <div id="image-work" hidden>
+    <div class="image-pair">
+      <section>
+        <h3>原圖</h3>
+        <canvas id="image-source" aria-label="原圖，拖曳可框選要轉換的範圍"></canvas>
+        <div class="toolbar"><span class="muted">在圖上拖曳，框出要的部分</span><button id="image-whole">用整張圖</button></div>
+      </section>
+      <section>
+        <h3>轉換結果</h3>
+        <canvas id="image-preview" aria-label="轉換後的織圖預覽"></canvas>
+        <div class="segmented" role="group" aria-label="預覽方式">
+          <button data-preview="grid">像素格</button><button data-preview="fabric">織片</button>
+        </div>
+      </section>
+    </div>
+    <div class="fields">
+      <label>花樣寬（針） <input type="number" id="image-stitches" min="5" max="200" value="40"></label>
+      <label>取色方式
+        <select id="image-source-colors"><option value="auto">從圖片自動取色</option><option value="chart">用目前織圖的顏色</option></select>
+      </label>
+      <label>顏色數
+        <select id="image-colors"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+      </label>
+      <label>亮度 <input type="range" id="image-brightness" min="-100" max="100" value="0"></label>
+      <label>對比 <input type="range" id="image-contrast" min="-100" max="100" value="0"></label>
+    </div>
+    <div class="toolbar">
+      <label><input type="checkbox" id="image-two"> 每排最多兩色</label>
+      <label><input type="checkbox" id="image-clean" checked> 去掉單針雜點</label>
+    </div>
+    <p id="image-info"></p>
+  </div>
+  <div class="dialog-actions">
+    <button id="image-cancel">取消</button>
+    <button id="image-use" class="primary" disabled>轉成織圖，開始修改</button>
   </div>
 </dialog>
 
