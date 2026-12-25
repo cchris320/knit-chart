@@ -1,0 +1,10 @@
+{
+  "name": "提花織圖",
+  "short_name": "提花織圖",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#e9edf2",
+  "theme_color": "#23344a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

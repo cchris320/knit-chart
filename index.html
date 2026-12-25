@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#23344a">
+<meta name="description" content="設計棒針提花織圖，檢查渡線與每排用色，算好起針數，再一排一排跟著織。">
+<title>提花織圖</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <input id="name" aria-label="織圖名稱" maxlength="60">
+  <nav role="tablist" aria-label="工作階段">
+    <button role="tab" data-tab="design" id="tab-design">設計</button>
+    <button role="tab" data-tab="plan" id="tab-plan">檢查與尺寸</button>
+    <button role="tab" data-tab="knit" id="tab-knit">跟著織</button>
+  </nav>
+  <div class="file-actions">
+    <button id="new">新織圖</button>
+    <button id="open">開啟</button>
+    <button id="save">存檔</button>
+    <button id="print">列印</button>
+    <button id="share" hidden>複製分享連結</button>
+    <input id="open-file" type="file" accept=".json,application/json" hidden>
+  </div>
+</header>
+<p id="notice" role="status"></p>
+
+<main>
+  <div id="view-design" class="columns">
+    <section class="stage">
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="工具">
+          <button data-tool="paint">畫筆</button><button data-tool="fill">填滿</button><button data-tool="pan">捲動</button>
+        </div>
+        <div id="palette" role="group" aria-label="顏色"></div>
+        <button id="undo" title="Ctrl+Z">復原</button>
+        <button id="redo" title="Ctrl+Y">重做</button>
+        <label><input type="checkbox" id="symmetry"> 左右對稱畫</label>
+      </div>
+      <div class="chart-scroll"><canvas id="chart" tabindex="0" aria-label="織圖編輯區，用方向鍵移動、空白鍵上色"></canvas></div>
+      <div class="toolbar">
+        <label>縮放 <input type="range" id="zoom" min="6" max="40" value="20"></label>
+        <label><input type="checkbox" id="symbols"> 顯示符號</label>
+        <label><input type="checkbox" id="show-catches" checked> 標出夾線位置</label>
+        <span id="hover" class="muted"></span>
+      </div>
+    </section>
+
+    <aside>
+      <section>
+        <h2>連續效果</h2>
+        <canvas id="fabric" aria-label="花樣重複後的織片預覽"></canvas>
+      </section>
+      <section>
+        <h2>顏色</h2>
+        <div id="colors"></div>
+        <button id="add-color">加一色</button>
+      </section>
+      <section>
+        <h2>圖幅</h2>
+        <div class="fields">
+          <label>針數 <input type="number" id="width" min="1" max="200"></label>
+          <label>排數 <input type="number" id="height" min="1" max="300"></label>
+        </div>
+        <div class="button-row">
+          <button data-move="0,1" aria-label="花樣左移">←</button>
+          <button data-move="0,-1" aria-label="花樣右移">→</button>
+          <button data-move="1,0" aria-label="花樣上移">↑</button>
+          <button data-move="-1,0" aria-label="花樣下移">↓</button>
+          <button id="mirror">左右翻</button>
+          <button id="flip">上下翻</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <div id="view-plan" class="plan" hidden>
+    <section>
+      <h2>織得順不順</h2>
+      <div class="fields">
+        <label>織法
+          <select id="mode"><option value="round">圈織（帽子、襪子、圓肩）</option><option value="flat">片織（來回織）</option></select>
+        </label>
+        <label>渡線上限（針） <input type="number" id="max-float" min="1" max="20"></label>
+      </div>
+      <p class="muted">手套、袖口容易勾到手指，建議 5 針；帽子、圓肩可放寬到 7 針。粗線要再短一點。</p>
+      <div id="report"></div>
+    </section>
+    <section>
+      <h2>尺寸</h2>
+      <p class="muted">先織一塊同花樣的試織片，洗過晾乾再量。</p>
+      <div class="fields">
+        <label>10 公分幾針 <input type="number" id="gauge-stitches" min="4" max="80" step="0.5"></label>
+        <label>10 公分幾排 <input type="number" id="gauge-rows" min="4" max="100" step="0.5"></label>
+        <label>想要的寬度或一圈（公分） <input type="number" id="target" min="1" max="400" value="50"></label>
+        <label>邊針（兩側合計） <input type="number" id="edge" min="0" max="40" value="0"></label>
+      </div>
+      <div id="cast-on"></div>
+      <div class="fields">
+        <label>橫向重複 <input type="number" id="repeat-x" min="1" max="200"></label>
+        <label>直向重複 <input type="number" id="repeat-y" min="1" max="200"></label>
+      </div>
+      <p id="size"></p>
+    </section>
+    <section>
+      <h2>各色用線</h2>
+      <p class="muted">量試織片的重量來推算，渡線用掉的線也會算進去。</p>
+      <div class="fields">
+        <label>試織片重量（克） <input type="number" id="swatch-grams" min="0.1" step="0.1"></label>
+        <label>試織片總針數（針 × 排） <input type="number" id="swatch-stitches" min="1"></label>
+        <label>多備（%） <input type="number" id="spare" min="0" max="100" value="20"></label>
+      </div>
+      <div id="yarn"></div>
+    </section>
+  </div>
+
+  <div id="view-knit" hidden>
+    <div class="knit-head">
+      <strong id="knit-row"></strong>
+      <span id="knit-side"></span>
+      <progress id="knit-progress"></progress>
+    </div>
+    <canvas id="knit-strip"></canvas>
+    <ol id="knit-runs"></ol>
+    <p id="knit-note"></p>
+    <div class="knit-actions">
+      <button id="knit-back">上一排</button>
+      <button id="knit-next" class="primary">織完這排</button>
+    </div>
+    <div class="toolbar">
+      <label>跳到第 <input type="number" id="knit-jump" min="1"> <span id="knit-jump-unit">排</span></label>
+      <span class="muted">也可以按空白鍵前進。進度會自動記住。</span>
+    </div>
+  </div>
+</main>
+
+<div id="print-sheet" aria-hidden="true"></div>
+
+<dialog id="start" aria-labelledby="start-title">
+  <h2 id="start-title">開始一張織圖</h2>
+  <p id="start-warning" class="muted">目前的織圖會被換掉；還要用的話，請先按「存檔」。</p>
+  <h3>從花樣開始</h3>
+  <div id="motifs"></div>
+  <h3>從圖片轉換</h3>
+  <div class="fields">
+    <label>圖片 <input type="file" id="image" accept="image/*"></label>
+    <label>花樣寬（針） <input type="number" id="image-stitches" min="5" max="200" value="40"></label>
+    <label>顏色數
+      <select id="image-colors"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+    </label>
+  </div>
+  <div class="toolbar">
+    <label><input type="checkbox" id="image-two" checked> 每排最多兩色</label>
+    <label><input type="checkbox" id="image-clean" checked> 去掉單針雜點</label>
+  </div>
+  <canvas id="image-preview" hidden></canvas>
+  <p id="image-info" class="muted">圖片只在這台裝置處理。主體清楚、背景單純的圖效果最好。</p>
+  <div class="dialog-actions">
+    <button id="start-cancel">取消</button>
+    <button id="start-blank">空白 24 × 24</button>
+    <button id="image-use" class="primary" disabled>用這張圖</button>
+  </div>
+</dialog>
+
+<script src="chart-core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
