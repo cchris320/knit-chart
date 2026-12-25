@@ -124,6 +124,7 @@
       <strong id="knit-row"></strong>
       <span id="knit-side"></span>
       <progress id="knit-progress"></progress>
+      <span id="voice-status" role="status"></span>
     </div>
     <canvas id="knit-strip"></canvas>
     <ol id="knit-runs"></ol>
@@ -136,6 +137,18 @@
       <label>跳到第 <input type="number" id="knit-jump" min="1"> <span id="knit-jump-unit">排</span></label>
       <span class="muted">也可以按空白鍵前進。進度會自動記住。</span>
     </div>
+    <section id="voice">
+      <h2>用聲音</h2>
+      <div class="toolbar">
+        <button id="listen" aria-pressed="false">用說的前進</button>
+        <label><input type="checkbox" id="speak"> 唸出針數</label>
+        <label>唸法
+          <select id="speak-pause"><option value="0">一次唸完</option><option value="2">每段停 2 秒</option><option value="5">每段停 5 秒</option></select>
+        </label>
+        <button id="speak-again">再唸一次</button>
+      </div>
+      <p id="listen-help" class="muted"></p>
+    </section>
   </div>
 </main>
 
@@ -201,6 +214,7 @@
 </dialog>
 
 <script src="chart-core.js"></script>
+<script src="voice.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

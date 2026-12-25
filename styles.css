@@ -82,6 +82,10 @@ td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 #knit-note { min-height: 3.1em; }
 .knit-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin: 12px 0 18px; }
 .knit-actions button { min-height: 64px; font-size: 1.15rem; }
+#voice { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+#voice p { margin-top: 10px; }
+#voice-status { width: 100%; font-size: .95rem; font-weight: 700; }
+#voice-status:empty { display: none; }
 dialog { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; margin: auto; padding: 22px; border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: #101924a8; }
 #motifs { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }

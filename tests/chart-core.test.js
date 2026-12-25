@@ -175,3 +175,34 @@ test('最大尺寸、8 色的圖片能在合理時間內轉完', () => {
     assert.deepEqual([result.width, result.height], [200, 300]);
     assert.ok(performance.now() - start < 5000);
 });
+
+test('語音指令：接受同音字，聊天內容不觸發', () => {
+    const cases = { next: ['下一圈', '下一排。', '好，下一圈', '下一拳', '織完了'], back: ['上一圈', '上一牌'],
+        repeat: ['再唸一次', '再念一次', '再說一次'], stop: ['停止聆聽'] };
+    for (const [name, list] of Object.entries(cases)) for (const text of list) assert.equal(K.parseCommand(text), name, text);
+    for (const text of ['', '我織到下一圈再休息', '下一圈要換線嗎', '下一', '紅 3 針', '等一下']) assert.equal(K.parseCommand(text), null, text);
+    assert.equal(K.parseCommand('紅 3 針 下一圈', true), 'next');
+    assert.equal(K.parseCommand('紅 3 針 下一圈', false), null);
+});
+
+test('朗讀內容不會被自己的麥克風聽成指令', () => {
+    for (const motif of K.motifs) {
+        for (const mode of ['round', 'flat']) {
+            const chart = K.createChart({ width: motif.cells[0].length, height: motif.cells.length, cells: motif.cells, mode, edge: 3,
+                palette: [{ hex: '#ffffff', name: '米白' }, { hex: '#a00000', name: '紅' }, { hex: '#000080', name: '色 3' }] });
+            for (let n = 1; n <= chart.height * 2; n++) {
+                const phrases = K.spokenRow({ ...chart, repeats: { x: 6, y: 2 } }, n);
+                for (let i = 1; i <= phrases.length; i++) assert.equal(K.parseCommand(phrases.slice(0, i).join('，'), true), null, phrases.join('，'));
+            }
+        }
+    }
+});
+
+test('朗讀內容：針數加總正確、反面與夾線說清楚', () => {
+    const chart = chartOf(['0000100000'], { repeats: { x: 3, y: 2 }, palette: [{ hex: '#ffffff', name: '白' }, { hex: '#000000', name: '色 2' }] });
+    const phrases = K.spokenRow(chart, 1);
+    assert.deepEqual(phrases.slice(0, 5), ['第 1 圈', '白 5 針', '色 2，1 針', '白 4 針', '這組共織 3 次']);
+    assert.match(phrases[5], /^第 \d+ 針，夾色 2$/);
+    assert.match(K.spokenRow({ ...chart, mode: 'flat' }, 2)[0], /反面/);
+    assert.deepEqual(K.spokenRow(chartOf(['111']), 1), ['第 1 圈', '整圈都是C1']);
+});

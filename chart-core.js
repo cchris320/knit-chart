@@ -210,6 +210,46 @@
         return { row, wrongSide, order, runs, before: wrongSide ? left : right, after: wrongSide ? right : left };
     }
 
+    /** 一排要唸的內容，拆成短句，讓播放端能在句子之間停頓。 */
+    function spokenRow(chart, rowNumber) {
+        const unit = chart.mode === 'round' ? '圈' : '排';
+        const { row, wrongSide, order, runs, before, after } = rowInstruction(chart, rowNumber);
+        const name = i => chart.palette[i].name;
+        // 「色 2」後面直接接針數會聽成「二三」，用逗號隔開
+        const stitches = r => `${name(r.color)}${/\d$/.test(name(r.color)) ? '，' : ' '}${r.count} 針`;
+        const phrases = [`第 ${rowNumber} ${unit}${chart.mode === 'round' ? '' : wrongSide ? '，反面' : '，正面'}`];
+        if (before) phrases.push(`邊針 ${before} 針`);
+        if (runs.length === 1) phrases.push(`整${unit}都是${name(runs[0].color)}`);
+        else phrases.push(...runs.map(stitches));
+        if (runs.length > 1 && chart.repeats.x > 1) phrases.push(`這組共織 ${chart.repeats.x} 次`);
+        if (after) phrases.push(`最後邊針 ${after} 針`);
+        for (const float of inspect(chart).longFloats.filter(f => f.row === row)) {
+            const at = float.catches.map(c => order.indexOf(c) + 1).sort((a, b) => a - b);
+            phrases.push(`第 ${at.join('、')} 針，夾${name(float.color)}`);
+        }
+        return phrases;
+    }
+
+    // 圈、排常被聽成同音字，一併接受
+    const COMMANDS = [
+        ['next', '下一(?:圈|排|行|個|步|全|拳|權|泉|牌|盤|派)|織完了|织完了|下一个'],
+        ['back', '上一(?:圈|排|行|個|步|全|拳|權|泉|牌|盤|派)|上一个'],
+        ['repeat', '再[唸念說说講讲]一[次遍]|重[唸念]'],
+        ['stop', '停止聆聽|停止聆听|關閉語音|关闭语音']
+    ];
+
+    /**
+     * 整句剛好是指令才算，免得聊天時講到「下一圈」就跳走。
+     * reading 表示正在朗讀：麥克風會連朗讀聲一起收進來，所以只看句尾。
+     */
+    function parseCommand(transcript, reading = false) {
+        const text = String(transcript).replace(/[\s，。！？、,.!?]/g, '');
+        for (const [name, pattern] of COMMANDS) {
+            if (new RegExp(`${reading ? '' : '^(?:好了?|OK|ok)?'}(?:${pattern})(?:了|吧)?$`).test(text)) return name;
+        }
+        return null;
+    }
+
     function writtenInstructions(chart) {
         const total = chart.height * chart.repeats.y;
         const unit = chart.mode === 'round' ? '圈' : '排';
@@ -406,7 +446,7 @@
 
     return {
         MAX_WIDTH, MAX_HEIGHT, MAX_COLORS, createChart, parseChart, resize, floodFill, shift, mirror, flip, removeColor,
-        wraps, catchPoints, rowFloats, inspect, isWrongSide, rowInstruction, writtenInstructions,
+        wraps, catchPoints, rowFloats, inspect, isWrongSide, rowInstruction, writtenInstructions, spokenRow, parseCommand,
         edgeOf, measure, castOnOptions, yarnEstimate, rowsForImage, imageToChart, motifs
     };
 });

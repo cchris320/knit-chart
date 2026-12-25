@@ -371,6 +371,8 @@ function renderKnit() {
     $('knit-next').textContent = `織完這${unit()}`;
     $('knit-back').textContent = `上一${unit()}`;
     $('knit-jump').max = totalRows();
+    $('knit-jump-unit').textContent = unit();
+    renderVoice();
     setValue('knit-jump', number);
     for (const id of ['knit-strip', 'knit-runs', 'knit-note']) $(id).hidden = done;
     if (done) return;
@@ -378,7 +380,6 @@ function renderKnit() {
     drawStrip(row, number);
     $('knit-runs').replaceChildren(...runs.map(run =>
         element('li', {}, chip(run.color), chart.palette[run.color].name, element('b', { textContent: run.count }))));
-    $('knit-jump-unit').textContent = unit();
     const notes = [];
     if (before || after) notes.push(`開頭先織 ${before} 針邊針，結尾再織 ${after} 針邊針。`);
     if (chart.repeats.x > 1) notes.push(`以上 ${chart.width} 針，重複 ${chart.repeats.x} 次。`);
@@ -430,6 +431,7 @@ function drawStrip(row, number) {
 
 function switchTab(next) {
     tab = next;
+    if (tab !== 'knit') quiet();
     render();
     keepAwake();
 }
@@ -441,6 +443,55 @@ async function keepAwake() {
         else { await wakeLock?.release(); wakeLock = null; }
     } catch { wakeLock = null; }
 }
+
+/* ---------- 聲音 ---------- */
+
+const VOICE_STORE = 'knitChart.voice.v1';
+
+function announce() {
+    Voice.say(chart.progress >= totalRows() ? ['全部織完了'] : Core.spokenRow(chart, chart.progress + 1),
+        Number($('speak-pause').value));
+}
+
+/** 離開「跟著織」或切到別的程式時，麥克風和朗讀都要停。 */
+function quiet() {
+    Voice.hush();
+    Voice.deafen();
+    $('voice-status').textContent = '';
+}
+
+function renderVoice() {
+    const on = Voice.isListening();
+    $('listen').hidden = !Voice.canListen;
+    $('listen').textContent = on ? '停止聆聽' : '用說的前進';
+    $('listen').setAttribute('aria-pressed', on);
+    for (const id of ['speak', 'speak-pause', 'speak-again']) $(id).disabled = !Voice.canSpeak;
+    $('listen-help').textContent = Voice.canListen
+        ? `可以說「下一${unit()}」「上一${unit()}」「再唸一次」「停止聆聽」。語音由瀏覽器辨識，聲音可能會傳到瀏覽器廠商（例如 Google 或 Apple）的伺服器；本網站不錄音也不保存。`
+        : '這個瀏覽器不支援語音辨識，想用說的前進，請改用 Chrome 或 Safari。';
+}
+
+Voice.parse = Core.parseCommand;
+Voice.onproblem = text => { $('voice-status').textContent = text; };
+Voice.onchange = () => {
+    $('voice-status').textContent = Voice.isListening() ? `正在聽，說「下一${unit()}」就會前進` : '';
+    renderVoice();
+};
+Voice.oncommand = (name, heard) => {
+    if (tab !== 'knit') return;
+    if (name === 'stop') { Voice.deafen(); return; }
+    if (!name) { $('voice-status').textContent = `聽到「${heard.slice(-12)}」，不是指令`; return; }
+    if (name === 'repeat') announce();
+    else {
+        const before = chart.progress;
+        step(name === 'next' ? 1 : -1);
+        // 沒開朗讀時也要有回應，眼睛才不用離開織片
+        if (chart.progress !== before && !$('speak').checked) {
+            Voice.say([chart.progress >= totalRows() ? '全部織完了' : `第 ${chart.progress + 1} ${unit()}`]);
+        }
+    }
+    $('voice-status').textContent = `聽到「${heard.slice(-12)}」`;
+};
 
 /* ---------- 畫圖操作 ---------- */
 
@@ -846,10 +897,29 @@ $('repeat-x').onchange = () => setOption({ repeats: { ...chart.repeats, x: Math.
 $('repeat-y').onchange = () => setOption({ repeats: { ...chart.repeats, y: Math.round(bound('repeat-y', 1, 200, 1)) } });
 for (const id of ['target', 'swatch-grams', 'swatch-stitches', 'spare']) $(id).oninput = renderPlan;
 
-const step = by => setOption({ progress: Math.max(0, Math.min(totalRows(), chart.progress + by)) });
+const goTo = progress => {
+    const next = Math.max(0, Math.min(totalRows(), progress));
+    if (next === chart.progress) return;
+    setOption({ progress: next });
+    if ($('speak').checked) announce();
+};
+const step = by => goTo(chart.progress + by);
 $('knit-next').onclick = () => step(1);
 $('knit-back').onclick = () => step(-1);
-$('knit-jump').onchange = () => setOption({ progress: Math.round(bound('knit-jump', 1, totalRows(), 1)) - 1 });
+$('knit-jump').onchange = () => goTo(Math.round(bound('knit-jump', 1, totalRows(), 1)) - 1);
+
+$('listen').onclick = () => Voice.isListening() ? Voice.deafen() : Voice.listen();
+$('speak-again').onclick = announce;
+const saveVoice = () => {
+    try { localStorage.setItem(VOICE_STORE, JSON.stringify({ speak: $('speak').checked, pause: $('speak-pause').value })); } catch { /* 存不了就用預設 */ }
+};
+$('speak').onchange = () => { saveVoice(); if ($('speak').checked) announce(); else Voice.hush(); };
+$('speak-pause').onchange = saveVoice;
+try {
+    const saved = JSON.parse(localStorage.getItem(VOICE_STORE));
+    $('speak').checked = Boolean(saved?.speak) && Voice.canSpeak;
+    if (['0', '2', '5'].includes(saved?.pause)) $('speak-pause').value = saved.pause;
+} catch { /* 第一次使用 */ }
 
 $('new').onclick = openStart;
 $('open').onclick = () => $('open-file').click();
@@ -891,7 +961,11 @@ document.addEventListener('keydown', event => {
     }
 });
 window.addEventListener('resize', () => chart && render());
-document.addEventListener('visibilitychange', () => { wakeLock = null; keepAwake(); });
+document.addEventListener('visibilitychange', () => {
+    wakeLock = null;
+    keepAwake();
+    if (document.hidden) quiet();
+});
 
 /* ---------- 啟動 ---------- */
 
